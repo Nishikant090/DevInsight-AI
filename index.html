@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>DevInsight AI</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --bg: #080b10;
+    --surface: #0d1117;
+    --surface2: #161b22;
+    --border: #21262d;
+    --accent: #00ff88;
+    --accent2: #00c8ff;
+    --accent3: #ff6b6b;
+    --text: #e6edf3;
+    --muted: #7d8590;
+    --card-glow: rgba(0,255,136,0.06);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid noise texture */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,255,136,0.015) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,255,136,0.015) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .mono { font-family: 'Space Mono', monospace; }
+
+  /* Hero scan line */
+  .scanline {
+    position: fixed;
+    top: -100%;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    animation: scan 4s linear infinite;
+    opacity: 0.3;
+    z-index: 1;
+    pointer-events: none;
+  }
+  @keyframes scan { to { top: 110%; } }
+
+  /* Glow orbs */
+  .orb {
+    position: fixed;
+    border-radius: 50%;
+    filter: blur(80px);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.3s, transform 0.3s;
+  }
+  .card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--card-glow);
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
+  .card:hover::before { opacity: 1; }
+  .card:hover { border-color: rgba(0,255,136,0.3); transform: translateY(-2px); }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 99px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-family: 'Space Mono', monospace;
+  }
+
+  /* Score ring */
+  .score-ring {
+    position: relative;
+    width: 140px;
+    height: 140px;
+    flex-shrink: 0;
+  }
+  .score-ring svg { transform: rotate(-90deg); }
+  .score-ring .score-val {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Input */
+  .glass-input {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 10px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    font-family: 'Space Mono', monospace;
+  }
+  .glass-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(0,255,136,0.1);
+  }
+  .glass-input::placeholder { color: var(--muted); }
+
+  .btn-primary {
+    background: var(--accent);
+    color: #080b10;
+    border: none;
+    border-radius: 10px;
+    font-weight: 800;
+    font-family: 'Syne', sans-serif;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
+    letter-spacing: 0.03em;
+  }
+  .btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 20px rgba(0,255,136,0.35);
+  }
+  .btn-primary:active:not(:disabled) { transform: translateY(0); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Burnout badge */
+  .risk-low    { background: rgba(0,255,136,0.12); color: #00ff88; border: 1px solid rgba(0,255,136,0.3); }
+  .risk-medium { background: rgba(255,190,0,0.12); color: #ffbe00; border: 1px solid rgba(255,190,0,0.3); }
+  .risk-high   { background: rgba(255,107,107,0.12); color: #ff6b6b; border: 1px solid rgba(255,107,107,0.3); }
+
+  /* Commit heatmap */
+  .heat-cell {
+    width: 13px; height: 13px;
+    border-radius: 3px;
+    background: var(--surface2);
+    transition: transform 0.1s;
+    cursor: default;
+  }
+  .heat-cell:hover { transform: scale(1.4); }
+
+  /* Stat number */
+  .stat-num {
+    font-size: 2.4rem;
+    font-weight: 800;
+    line-height: 1;
+    font-family: 'Space Mono', monospace;
+  }
+
+  /* Loader dots */
+  .dot { animation: blink 1.2s infinite; }
+  .dot:nth-child(2) { animation-delay: 0.2s; }
+  .dot:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes blink { 0%,80%,100% { opacity:0; } 40% { opacity:1; } }
+
+  /* Fade in animation */
+  .fade-in { animation: fadeUp 0.5s ease both; }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:none; } }
+  .delay-1 { animation-delay: 0.1s; }
+  .delay-2 { animation-delay: 0.2s; }
+  .delay-3 { animation-delay: 0.3s; }
+  .delay-4 { animation-delay: 0.4s; }
+  .delay-5 { animation-delay: 0.5s; }
+
+  /* Insight box */
+  .insight-box {
+    background: linear-gradient(135deg, rgba(0,200,255,0.07), rgba(0,255,136,0.05));
+    border: 1px solid rgba(0,200,255,0.2);
+    border-radius: 12px;
+    position: relative;
+  }
+  .insight-box::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    background: linear-gradient(180deg, var(--accent2), var(--accent));
+    border-radius: 3px 0 0 3px;
+  }
+
+  /* Chart container */
+  .chart-wrap { position: relative; width: 100%; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* Tooltip */
+  .tooltip {
+    position: absolute;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-family: 'Space Mono', monospace;
+    color: var(--accent);
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 100;
+    transform: translate(-50%, -130%);
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<div class="scanline"></div>
+
+<!-- Background orbs -->
+<div class="orb" style="width:500px;height:500px;background:rgba(0,255,136,0.04);top:-150px;right:-100px;"></div>
+<div class="orb" style="width:400px;height:400px;background:rgba(0,200,255,0.04);bottom:100px;left:-100px;"></div>
+
+<div class="relative z-10 min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="flex items-center justify-between px-8 py-5 border-b border-gray-800">
+    <div class="flex items-center gap-3">
+      <div style="width:32px;height:32px;background:var(--accent);border-radius:8px;display:flex;align-items:center;justify-content:center;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#080b10" stroke-width="2.5">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+        </svg>
+      </div>
+      <span style="font-weight:800;font-size:1.1rem;letter-spacing:-0.01em;">DevInsight <span style="color:var(--accent);">AI</span></span>
+    </div>
+    <div class="tag" style="background:rgba(0,255,136,0.1);color:var(--accent);border:1px solid rgba(0,255,136,0.2);">
+      <span style="width:6px;height:6px;background:var(--accent);border-radius:50%;display:inline-block;animation:pulse 2s infinite;"></span>
+      Live Analysis
+    </div>
+    <style>@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}</style>
+  </header>
+
+  <!-- Hero Search -->
+  <section class="flex flex-col items-center justify-center px-6 py-16 text-center" id="hero">
+    <div class="tag mb-5" style="background:rgba(0,200,255,0.08);color:var(--accent2);border:1px solid rgba(0,200,255,0.2);">
+      GitHub Productivity Intelligence
+    </div>
+    <h1 style="font-size:clamp(2rem,5vw,3.8rem);font-weight:800;line-height:1.05;letter-spacing:-0.03em;max-width:700px;" class="mb-4">
+      Decode your coding<br/><span style="color:var(--accent);">patterns & habits</span>
+    </h1>
+    <p style="color:var(--muted);max-width:480px;line-height:1.6;" class="mb-10 text-base">
+      Analyze any GitHub user's 30-day commit history. Get productivity scores, burnout detection, and AI-powered insights.
+    </p>
+
+    <div class="flex gap-3 w-full max-w-md">
+      <input
+        id="usernameInput"
+        class="glass-input flex-1 px-4 py-3 text-sm"
+        placeholder="Enter GitHub username..."
+        autocomplete="off"
+        spellcheck="false"
+        onkeydown="if(event.key==='Enter') analyze()"
+      />
+      <button class="btn-primary px-6 py-3 text-sm" onclick="analyze()" id="analyzeBtn">
+        Analyze →
+      </button>
+    </div>
+    <p style="color:var(--muted);font-size:12px;margin-top:10px;font-family:'Space Mono',monospace;">
+      Try: torvalds · gaearon · sindresorhus · tj
+    </p>
+  </section>
+
+  <!-- Loading -->
+  <div id="loading" class="hidden flex flex-col items-center justify-center py-16 gap-4">
+    <div class="flex gap-2">
+      <div class="dot" style="width:8px;height:8px;background:var(--accent);border-radius:50%;"></div>
+      <div class="dot" style="width:8px;height:8px;background:var(--accent);border-radius:50%;"></div>
+      <div class="dot" style="width:8px;height:8px;background:var(--accent);border-radius:50%;"></div>
+    </div>
+    <p id="loadingMsg" style="color:var(--muted);font-family:'Space Mono',monospace;font-size:13px;">Fetching GitHub data...</p>
+  </div>
+
+  <!-- Error -->
+  <div id="errorBox" class="hidden mx-auto max-w-md px-6 py-4 rounded-xl text-center" style="background:rgba(255,107,107,0.1);border:1px solid rgba(255,107,107,0.25);color:#ff6b6b;font-family:'Space Mono',monospace;font-size:13px;"></div>
+
+  <!-- Dashboard -->
+  <main id="dashboard" class="hidden px-6 pb-16 max-w-6xl mx-auto w-full">
+
+    <!-- Profile row -->
+    <div id="profileRow" class="card p-6 mb-6 flex items-center gap-5 fade-in">
+      <img id="avatar" src="" alt="avatar" style="width:64px;height:64px;border-radius:50%;border:2px solid var(--accent);object-fit:cover;"/>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-3 flex-wrap">
+          <h2 id="userName" style="font-size:1.4rem;font-weight:800;"></h2>
+          <span id="userHandle" style="color:var(--muted);font-family:'Space Mono',monospace;font-size:13px;"></span>
+        </div>
+        <p id="userBio" style="color:var(--muted);font-size:13px;margin-top:2px;"></p>
+        <div class="flex gap-4 mt-2 flex-wrap" style="font-size:12px;color:var(--muted);font-family:'Space Mono',monospace;">
+          <span id="statFollowers"></span>
+          <span id="statRepos"></span>
+        </div>
+      </div>
+      <div id="burnoutBadge" class="tag text-sm" style="flex-shrink:0;"></div>
+    </div>
+
+    <!-- Stats row -->
+    <div class="grid grid-cols-2 gap-4 mb-6" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+      <div class="card p-5 fade-in delay-1">
+        <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;font-family:'Space Mono',monospace;margin-bottom:8px;">Total Commits</div>
+        <div id="statCommits" class="stat-num" style="color:var(--accent);">—</div>
+        <div style="color:var(--muted);font-size:11px;margin-top:4px;">last 30 days</div>
+      </div>
+      <div class="card p-5 fade-in delay-2">
+        <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;font-family:'Space Mono',monospace;margin-bottom:8px;">Active Days</div>
+        <div id="statActiveDays" class="stat-num" style="color:var(--accent2);">—</div>
+        <div style="color:var(--muted);font-size:11px;margin-top:4px;">out of 30</div>
+      </div>
+      <div class="card p-5 fade-in delay-3">
+        <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;font-family:'Space Mono',monospace;margin-bottom:8px;">Longest Streak</div>
+        <div id="statStreak" class="stat-num" style="color:#ffd700;">—</div>
+        <div style="color:var(--muted);font-size:11px;margin-top:4px;">consecutive days</div>
+      </div>
+      <div class="card p-5 fade-in delay-4">
+        <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;font-family:'Space Mono',monospace;margin-bottom:8px;">Active Repos</div>
+        <div id="statRepoCount" class="stat-num" style="color:#c792ea;">—</div>
+        <div style="color:var(--muted);font-size:11px;margin-top:4px;">contributed to</div>
+      </div>
+    </div>
+
+    <!-- Score + Insight -->
+    <div class="grid gap-4 mb-6" style="grid-template-columns:1fr 2fr">
+      <!-- Score ring -->
+      <div class="card p-6 flex flex-col items-center justify-center gap-3 fade-in delay-2">
+        <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;font-family:'Space Mono',monospace;">Productivity Score</div>
+        <div class="score-ring">
+          <svg width="140" height="140" viewBox="0 0 140 140">
+            <circle cx="70" cy="70" r="58" fill="none" stroke="var(--surface2)" stroke-width="10"/>
+            <circle id="scoreArc" cx="70" cy="70" r="58" fill="none" stroke="var(--accent)" stroke-width="10"
+              stroke-linecap="round"
+              stroke-dasharray="364.4"
+              stroke-dashoffset="364.4"
+              style="transition: stroke-dashoffset 1s ease, stroke 0.5s ease;"
+            />
+          </svg>
+          <div class="score-val">
+            <span id="scoreVal" class="mono" style="font-size:2rem;font-weight:700;color:var(--accent);">—</span>
+            <span style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;">/100</span>
+          </div>
+        </div>
+        <div id="scoreLabel" style="font-size:13px;font-weight:700;color:var(--muted);"></div>
+      </div>
+
+      <!-- AI Insight -->
+      <div class="card p-6 flex flex-col justify-between fade-in delay-3">
+        <div>
+          <div class="flex items-center gap-2 mb-4">
+            <div style="width:24px;height:24px;background:rgba(0,200,255,0.15);border-radius:6px;display:flex;align-items:center;justify-content:center;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--accent2)" stroke-width="2">
+                <path d="M12 2a10 10 0 1 0 0 20A10 10 0 0 0 12 2z"/>
+                <path d="M12 8v4l3 3"/>
+              </svg>
+            </div>
+            <span style="font-size:12px;font-weight:700;color:var(--accent2);text-transform:uppercase;letter-spacing:0.08em;font-family:'Space Mono',monospace;">AI Insight</span>
+          </div>
+          <div class="insight-box p-4 pl-6">
+            <p id="aiInsight" style="line-height:1.7;font-size:0.95rem;color:var(--text);"></p>
+          </div>
+        </div>
+        <!-- Burnout meter -->
+        <div class="mt-5">
+          <div class="flex justify-between items-center mb-2">
+            <span style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;text-transform:uppercase;letter-spacing:0.08em;">Burnout Risk</span>
+            <span id="burnoutLabel" style="font-size:12px;font-weight:700;font-family:'Space Mono',monospace;"></span>
+          </div>
+          <div style="height:6px;background:var(--surface2);border-radius:3px;overflow:hidden;">
+            <div id="burnoutBar" style="height:100%;border-radius:3px;transition:width 1s ease;width:0%;background:var(--accent);"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Commit chart -->
+    <div class="card p-6 mb-6 fade-in delay-3">
+      <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;font-family:'Space Mono',monospace;margin-bottom:20px;">Commit Frequency — Last 30 Days</div>
+      <div class="chart-wrap" style="height:200px">
+        <canvas id="commitChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Heatmap + Repos -->
+    <div class="grid gap-4" style="grid-template-columns:2fr 1fr">
+      <!-- Heatmap -->
+      <div class="card p-6 fade-in delay-4">
+        <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;font-family:'Space Mono',monospace;margin-bottom:16px;">Activity Heatmap</div>
+        <div id="heatmap" class="flex flex-wrap gap-1" style="position:relative;"></div>
+        <div class="flex items-center gap-2 mt-4" style="font-size:11px;color:var(--muted);font-family:'Space Mono',monospace;">
+          <span>Less</span>
+          <div style="width:12px;height:12px;border-radius:2px;background:var(--surface2);"></div>
+          <div style="width:12px;height:12px;border-radius:2px;background:rgba(0,255,136,0.25);"></div>
+          <div style="width:12px;height:12px;border-radius:2px;background:rgba(0,255,136,0.5);"></div>
+          <div style="width:12px;height:12px;border-radius:2px;background:rgba(0,255,136,0.75);"></div>
+          <div style="width:12px;height:12px;border-radius:2px;background:var(--accent);"></div>
+          <span>More</span>
+        </div>
+      </div>
+
+      <!-- Top repos -->
+      <div class="card p-6 fade-in delay-5">
+        <div style="color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:0.1em;font-family:'Space Mono',monospace;margin-bottom:16px;">Top Repos</div>
+        <div id="repoList" class="flex flex-col gap-3"></div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div id="tooltip" class="tooltip"></div>
+
+<script>
+const API = 'http://localhost:5000/api/analyze';
+let commitChart = null;
+
+async function analyze() {
+  const username = document.getElementById('usernameInput').value.trim();
+  if (!username) return;
+
+  setLoading(true);
+  hideDashboard();
+  hideError();
+
+  try {
+    updateLoadingMsg('Fetching GitHub profile...');
+    const res = await fetch(`${API}?username=${encodeURIComponent(username)}`);
+
+    updateLoadingMsg('Processing commit history...');
+    const data = await res.json();
+
+    if (!res.ok) throw new Error(data.error || 'Unknown error');
+
+    updateLoadingMsg('Running ML analysis...');
+    await sleep(300);
+
+    setLoading(false);
+    renderDashboard(data);
+  } catch(e) {
+    setLoading(false);
+    showError(e.message);
+  }
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function setLoading(v) {
+  document.getElementById('loading').classList.toggle('hidden', !v);
+  document.getElementById('analyzeBtn').disabled = v;
+}
+
+function hideDashboard() { document.getElementById('dashboard').classList.add('hidden'); }
+function hideError()     { document.getElementById('errorBox').classList.add('hidden'); }
+
+function showError(msg) {
+  const el = document.getElementById('errorBox');
+  el.textContent = '⚠ ' + msg;
+  el.classList.remove('hidden');
+}
+
+function updateLoadingMsg(msg) {
+  document.getElementById('loadingMsg').textContent = msg;
+}
+
+function renderDashboard(d) {
+  // Profile
+  document.getElementById('avatar').src = d.avatar;
+  document.getElementById('userName').textContent = d.name;
+  document.getElementById('userHandle').textContent = '@' + d.username;
+  document.getElementById('userBio').textContent = d.bio || '';
+  document.getElementById('statFollowers').textContent = `★ ${d.followers.toLocaleString()} followers`;
+  document.getElementById('statRepos').textContent = `⬡ ${d.public_repos} public repos`;
+
+  // Stats
+  document.getElementById('statCommits').textContent = d.total_commits.toLocaleString();
+  document.getElementById('statActiveDays').textContent = d.active_days;
+  document.getElementById('statStreak').textContent = d.longest_streak;
+  document.getElementById('statRepoCount').textContent = d.top_repos.length;
+
+  // Score ring
+  const score = d.productivity_score;
+  const circ = 364.4;
+  const offset = circ - (circ * score / 100);
+  const arc = document.getElementById('scoreArc');
+  setTimeout(() => arc.style.strokeDashoffset = offset, 100);
+
+  // Score color
+  let scoreColor = '#ff6b6b';
+  if (score >= 70) scoreColor = '#00ff88';
+  else if (score >= 45) scoreColor = '#ffbe00';
+  arc.style.stroke = scoreColor;
+
+  document.getElementById('scoreVal').textContent = score;
+  document.getElementById('scoreVal').style.color = scoreColor;
+
+  const labels = ['', 'Minimal', 'Low', 'Moderate', 'Good', 'Solid', 'Strong', 'High', 'Very High', 'Elite', 'Elite'];
+  document.getElementById('scoreLabel').textContent = labels[Math.floor(score / 10)] || '';
+
+  // Burnout
+  const risk = d.burnout_risk;
+  const riskColors = { Low: '#00ff88', Medium: '#ffbe00', High: '#ff6b6b' };
+  const riskClass = { Low: 'risk-low', Medium: 'risk-medium', High: 'risk-high' };
+  const badge = document.getElementById('burnoutBadge');
+  badge.textContent = `Burnout: ${risk}`;
+  badge.className = 'tag text-sm ' + riskClass[risk];
+
+  document.getElementById('burnoutLabel').textContent = risk;
+  document.getElementById('burnoutLabel').style.color = riskColors[risk];
+
+  const barEl = document.getElementById('burnoutBar');
+  const barPct = Math.round(d.burnout_score * 100);
+  setTimeout(() => { barEl.style.width = barPct + '%'; barEl.style.background = riskColors[risk]; }, 200);
+
+  // AI Insight
+  document.getElementById('aiInsight').textContent = d.ai_insight;
+
+  // Commit chart
+  const labels2 = Object.keys(d.daily_commits).map(d => {
+    const dt = new Date(d);
+    return dt.toLocaleDateString('en', { month: 'short', day: 'numeric' });
+  });
+  const values = Object.values(d.daily_commits);
+
+  if (commitChart) commitChart.destroy();
+
+  const ctx = document.getElementById('commitChart').getContext('2d');
+  commitChart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: labels2,
+      datasets: [{
+        data: values,
+        backgroundColor: values.map(v => {
+          if (v === 0) return 'rgba(255,255,255,0.04)';
+          const max = Math.max(...values);
+          const intensity = v / max;
+          if (intensity > 0.75) return 'rgba(255,107,107,0.8)';
+          if (intensity > 0.4) return 'rgba(0,255,136,0.7)';
+          return 'rgba(0,255,136,0.35)';
+        }),
+        borderRadius: 4,
+        borderSkipped: false,
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: {
+        backgroundColor: '#161b22',
+        borderColor: '#21262d',
+        borderWidth: 1,
+        titleColor: '#00ff88',
+        bodyColor: '#e6edf3',
+        titleFont: { family: 'Space Mono', size: 11 },
+        bodyFont: { family: 'Space Mono', size: 12 },
+        callbacks: {
+          title: (items) => labels2[items[0].dataIndex],
+          label: (item) => `${item.raw} commit${item.raw !== 1 ? 's' : ''}`
+        }
+      }},
+      scales: {
+        x: {
+          grid: { color: 'rgba(255,255,255,0.03)' },
+          ticks: {
+            color: '#7d8590',
+            font: { family: 'Space Mono', size: 10 },
+            maxTicksLimit: 10,
+            maxRotation: 0,
+          },
+          border: { color: 'transparent' }
+        },
+        y: {
+          grid: { color: 'rgba(255,255,255,0.04)' },
+          ticks: { color: '#7d8590', font: { family: 'Space Mono', size: 10 }, stepSize: 1 },
+          border: { color: 'transparent' },
+          beginAtZero: true,
+        }
+      }
+    }
+  });
+
+  // Heatmap
+  const heatmap = document.getElementById('heatmap');
+  heatmap.innerHTML = '';
+  const vals = Object.values(d.daily_commits);
+  const maxVal = Math.max(...vals, 1);
+  const dates = Object.keys(d.daily_commits);
+  const tooltip = document.getElementById('tooltip');
+
+  dates.forEach((date, i) => {
+    const v = vals[i];
+    const cell = document.createElement('div');
+    cell.className = 'heat-cell';
+    const ratio = v / maxVal;
+    if (v === 0) cell.style.background = 'rgba(255,255,255,0.05)';
+    else if (ratio < 0.25) cell.style.background = 'rgba(0,255,136,0.25)';
+    else if (ratio < 0.5)  cell.style.background = 'rgba(0,255,136,0.5)';
+    else if (ratio < 0.75) cell.style.background = 'rgba(0,255,136,0.75)';
+    else cell.style.background = 'var(--accent)';
+
+    cell.addEventListener('mousemove', (e) => {
+      tooltip.style.display = 'block';
+      tooltip.textContent = `${date}: ${v} commit${v !== 1 ? 's' : ''}`;
+      const rect = heatmap.getBoundingClientRect();
+      tooltip.style.left = (e.clientX - rect.left) + 'px';
+      tooltip.style.top = (e.clientY - rect.top) + 'px';
+    });
+    cell.addEventListener('mouseleave', () => { tooltip.style.display = 'none'; });
+    heatmap.appendChild(cell);
+  });
+
+  // Repos
+  const repoList = document.getElementById('repoList');
+  repoList.innerHTML = '';
+  const maxCommits = Math.max(...d.top_repos.map(r => r.commits), 1);
+
+  d.top_repos.forEach(repo => {
+    const pct = Math.round(repo.commits / maxCommits * 100);
+    const el = document.createElement('div');
+    el.innerHTML = `
+      <div class="flex justify-between items-center mb-1">
+        <span style="font-size:12px;font-family:'Space Mono',monospace;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:140px;" title="${repo.name}">${repo.name}</span>
+        <span style="font-size:11px;font-family:'Space Mono',monospace;color:var(--accent);flex-shrink:0;margin-left:8px;">${repo.commits}</span>
+      </div>
+      <div style="height:4px;background:var(--surface2);border-radius:2px;overflow:hidden;">
+        <div style="height:100%;width:${pct}%;background:linear-gradient(90deg,rgba(0,255,136,0.5),var(--accent));border-radius:2px;transition:width 0.6s ease;"></div>
+      </div>`;
+    repoList.appendChild(el);
+  });
+
+  if (d.top_repos.length === 0) {
+    repoList.innerHTML = '<p style="color:var(--muted);font-size:13px;font-family:\'Space Mono\',monospace;">No repo activity found</p>';
+  }
+
+  document.getElementById('dashboard').classList.remove('hidden');
+  document.getElementById('hero').style.paddingTop = '2rem';
+  document.getElementById('hero').style.paddingBottom = '2rem';
+}
+</script>
+</body>
+</html>
